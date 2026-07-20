@@ -12,16 +12,27 @@ let estado = {
     setTerminado: false,
     cronometro: { tiempo: 0, intervalId: null, nombre: " " },
     config: { setsTotales: 3, puntosSet: 20, puntosDesempate: 15 },
-    partido: { setActual: 1, setsGanados: { A: 0, B: 0 }, terminado: false, historial: [] },
+    partido: { setActual: 1, setsGanados: { A: 0, B: 0 }, terminado: false, historial: [], saque: 'A' },
     equipos: {
         A: { nombre: 'Equipo 1', jugadores: [] },
         B: { nombre: 'Equipo 2', jugadores: [] }
-    }
+    },
+    posiciones: {
+        A: Array(6).fill(null),
+        B: Array(6).fill(null)
+    },
+    seleccionandoPosicion: null
+};
+
+window.ejecutarRotacion = (eqId) => {
+    const p = estado.posiciones[eqId];
+    estado.posiciones[eqId] = [p[2], p[0], p[4], p[1], p[5], p[3]];
 };
 
 window.cancelarAccion = () => {
     estado.seleccionandoPara = null;
     estado.accionPendiente = null;
+    estado.seleccionandoPosicion = null;
     render();
 };
 
@@ -73,7 +84,13 @@ window.siguienteSet = () => {
     } else {
         estado.partido.setActual++;
         estado.setTerminado = false;
-        ['A', 'B'].forEach(id => estado.equipos[id].jugadores.forEach(j => { j.puntos = 0; j.fallas = 0; }));
+        ['A', 'B'].forEach(id => {
+            estado.equipos[id].jugadores.forEach(j => { 
+                j.puntos = 0; 
+                j.fallas = 0; 
+            });
+            estado.posiciones[id] = Array(6).fill(null);
+        });
     }
     render();
 };
@@ -90,8 +107,19 @@ window.confirmarAccion = (eqId, jId) => {
     const jugador = estado.equipos[eqId].jugadores.find(j => j.id === jId);
     if (jugador) {
         const tiempoEvento = estado.cronometro.tiempo;
-        if (estado.accionPendiente === 'punto') { jugador.puntos++; estado.partido.historial.unshift({tiempo: tiempoEvento, jugador: jugador.nombre, accion: 'Punto'}); }
-        else if (estado.accionPendiente === 'falla') { jugador.fallas++; estado.partido.historial.unshift({tiempo: tiempoEvento, jugador: jugador.nombre, accion: 'Falla'}); }
+        if (estado.accionPendiente === 'punto') {
+            jugador.puntos++;
+            estado.partido.historial.unshift({tiempo: tiempoEvento, jugador: jugador.nombre, accion: 'Punto'});
+            if (eqId !== estado.partido.saque) {
+                ejecutarRotacion(eqId);
+                estado.partido.saque = eqId;
+            }
+        } 
+        else if (estado.accionPendiente === 'falla') {
+            jugador.fallas++;
+            estado.partido.historial.unshift({tiempo: tiempoEvento, jugador: jugador.nombre, accion: 'Falla'});
+            estado.partido.saque = (eqId === 'A' ? 'B' : 'A');
+        }
         else if (estado.accionPendiente === 'falta') { estado.partido.historial.unshift({tiempo: tiempoEvento, jugador: jugador.nombre, accion: 'Falta'}); }
         else if (estado.accionPendiente === 'tarjeta') { estado.partido.historial.unshift({tiempo: tiempoEvento, jugador: jugador.nombre, accion: 'T. Amarilla'}); }
         
@@ -101,6 +129,77 @@ window.confirmarAccion = (eqId, jId) => {
         render();
     }
 };
+
+window.seleccionarPosicion = (eqId, index) => {
+    estado.seleccionandoPosicion = { equipo: eqId, index: index };
+    render();
+};
+
+window.asignarJugadorAPosicion = (jugador) => {
+    const { equipo, index } = estado.seleccionandoPosicion;
+    estado.posiciones[equipo][index] = jugador;
+    estado.seleccionandoPosicion = null;
+    render();
+};
+
+function renderCancha() {
+    return `
+        <div class="bg-white p-6 rounded-3xl shadow-sm border border-gray-200 mb-8">
+            <div class="flex justify-between items-center mb-6">
+                <h3 class="text-sm font-bold text-gray-700 uppercase tracking-widest">Posiciones en campo (Vista Superior)</h3>
+            </div>
+            
+            <div class="grid grid-cols-2 gap-8">
+                ${['A', 'B'].map((eqId) => {
+                    const posicionesEquipo = eqId === 'B' 
+                        ? [...estado.posiciones[eqId]].reverse() 
+                        : estado.posiciones[eqId];
+                    
+                    return `
+                        <div class="border border-gray-100 p-6 rounded-2xl bg-gray-50/50">
+                            <div class="grid grid-cols-2 gap-6">
+                                ${posicionesEquipo.map((jugador, i) => {
+                                    const realIndex = eqId === 'B' ? 5 - i : i;
+                                    
+                                    // A saca en realIndex 4 (posición 5)
+                                    // B saca cuando i es 1 (que corresponde a la posición 2 en la vista espejo)
+                                    const esSaque = (eqId === 'A' && realIndex === 4) || (eqId === 'B' && i === 1);
+                                    
+                                    return `
+                                        <div class="flex flex-col items-center gap-2">
+                                            <button onclick="seleccionarPosicion('${eqId}', ${realIndex})" 
+                                                class="w-16 h-16 rounded-full border-2 transition-all duration-300 flex items-center justify-center 
+                                                ${jugador ? 'bg-teal-700 border-teal-700 text-white' : 'bg-white border-gray-300 hover:border-teal-600'}">
+                                                <span class="text-xs font-black">${jugador ? jugador.dorsal : ''}</span>
+                                            </button>
+                                            
+                                            ${(esSaque && estado.partido.saque === eqId) ? `
+                                                <div class="w-3 h-3 rounded-full bg-orange-400 border-2 border-white shadow-sm animate-pulse"></div>
+                                            ` : '<div class="w-3 h-3"></div>'}
+                                        </div>
+                                    `;
+                                }).join('')}
+                            </div>
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+
+            ${estado.seleccionandoPosicion ? `
+                <div class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+                    <div class="bg-white p-6 rounded-2xl w-full max-w-sm shadow-xl">
+                        <h3 class="font-bold mb-4">Seleccionar jugador</h3>
+                        ${estado.equipos[estado.seleccionandoPosicion.equipo].jugadores.map(j => `
+                            <button onclick="asignarJugadorAPosicion(${JSON.stringify(j).replace(/"/g, '&quot;')})" 
+                                class="w-full text-left p-3 hover:bg-teal-50 border-b font-bold text-sm">#${j.dorsal} ${j.nombre}</button>
+                        `).join('')}
+                        <button onclick="cancelarAccion()" class="mt-4 text-red-500 w-full text-xs underline">Cancelar</button>
+                    </div>
+                </div>
+            ` : ''}
+        </div>
+    `;
+}
 
 function render() {
     app.innerHTML = `
@@ -165,6 +264,8 @@ function renderPartido() {
             </div>
         </div>
 
+        ${renderCancha()}
+
         <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
             ${['A', 'B'].map(id => `
                 <div class="bg-white p-6 rounded-3xl shadow-sm border border-gray-200">
@@ -191,29 +292,19 @@ function renderPartido() {
             <div class="bg-white p-6 rounded-3xl shadow-sm border border-gray-200 flex flex-col items-center justify-center">
                 <h2 class="text-5xl font-mono font-bold text-gray-900 mb-2">${formatearTiempo(estado.cronometro.tiempo)}</h2>
                 <p class="text-xs font-bold text-gray-400 uppercase mb-6 tracking-widest">${estado.cronometro.nombre}</p>
-                
                 <div class="flex gap-2 mb-6">
                     <button onclick="toggleCronometro('play')" class="p-2 rounded-full bg-gray-100 text-teal-700">${iconPlay}</button>
                     <button onclick="toggleCronometro('pause')" class="p-2 rounded-full bg-gray-100 text-gray-600">${iconPause}</button>
                     <button onclick="toggleCronometro('reset')" class="p-2 rounded-full bg-gray-100 text-gray-600">${iconReset}</button>
                     <button onclick="toggleCronometro('stop')" class="p-2 rounded-full bg-gray-100 text-gray-600">${iconStop}</button>
                 </div>
-                
                 ${estado.setTerminado ? `<button onclick="siguienteSet()" class="w-full bg-teal-700 text-white py-4 rounded-xl font-bold mb-3 shadow-lg hover:bg-teal-800">SIGUIENTE SET</button>` : ''}
-                <button class="w-full border-2 border-red-100 text-red-600 py-4 rounded-xl font-black uppercase text-sm hover:bg-red-50 transition-colors">Terminar Partido</button>
             </div>
         </div>
-
+        
         <div class="mt-8 bg-white p-6 rounded-3xl shadow-sm border border-gray-200">
-            <h3 class="text-xl font-bold text-gray-800 mb-6 uppercase text-sm tracking-wider">Eventos en el partido</h3>
-            <div class="space-y-4">
-                ${estado.partido.historial && estado.partido.historial.length > 0 ? estado.partido.historial.map(ev => `
-                    <div class="flex items-center gap-4 p-4 bg-gray-50 rounded-xl border border-gray-100">
-                        <span class="font-mono font-bold text-teal-800 bg-teal-50 px-2 py-1 rounded text-xs">${formatearTiempo(ev.tiempo)}</span>
-                        <div class="font-bold text-gray-700">${ev.jugador} - ${ev.accion}</div>
-                    </div>
-                `).join('') : '<p class="text-gray-400 text-center py-4">No hay eventos.</p>'}
-            </div>
+            <h3 class="text-xl font-bold text-gray-800 mb-6 uppercase text-sm tracking-wider">Eventos</h3>
+            <div class="space-y-4">${estado.partido.historial.map(ev => `<div class="p-2 border-b text-sm"><b>${ev.jugador}</b>: ${ev.accion}</div>`).join('')}</div>
         </div>
     `;
 }
@@ -224,7 +315,6 @@ window.guardarConfig = () => {
     estado.config.setsTotales = parseInt(document.getElementById('sets').value);
     estado.config.puntosSet = parseInt(document.getElementById('pts').value);
     estado.config.puntosDesempate = parseInt(document.getElementById('tie').value);
-    alert('Reglas actualizadas');
 };
 window.agregarJugador = (id) => {
     const nombre = document.getElementById('nombre'+id).value;
